@@ -137,6 +137,17 @@ export interface ProcesoLegal {
   created_at: string;
 }
 
+/** Actuación / hito del historial jurídico del radicado. */
+export interface ActuacionJuridica {
+  id: string;
+  proceso_legal_id: string;
+  /** Día calendario `YYYY-MM-DD`. */
+  fecha: string;
+  descripcion: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export type GestionTipo = 'manual' | 'email_reminder';
 
 /** @deprecated Use `GestionTipo`. */

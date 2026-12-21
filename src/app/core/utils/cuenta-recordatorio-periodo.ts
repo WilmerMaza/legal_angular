@@ -92,3 +92,21 @@ export function recordatorioBadgeLabel(enviado: boolean): string {
 export function recordatorioBadgeVariant(enviado: boolean): string {
   return enviado ? 'enviado' : 'contactado';
 }
+
+export type EstadoRecordatorioUnidad = 'pendiente' | 'enviado' | 'finalizado';
+
+/**
+ * Deuda 0 → finalizado (no exige recordatorio).
+ * Con deuda: enviado si hay email_reminder del periodo; si no, pendiente.
+ */
+export function estadoRecordatorioUnidad(
+  deudaActual: number,
+  gestiones: readonly Pick<
+    Gestion,
+    'tipo' | 'origen' | 'email_reminder_id' | 'detalle' | 'fecha' | 'created_at'
+  >[],
+  periodo: PeriodoRecordatorio,
+): EstadoRecordatorioUnidad {
+  if (!(deudaActual > 0)) return 'finalizado';
+  return cuentaTieneRecordatorioEnPeriodo(gestiones, periodo) ? 'enviado' : 'pendiente';
+}

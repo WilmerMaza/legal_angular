@@ -23,6 +23,7 @@ import {
   resolveDeudores,
 } from '../utils/normalize-cuenta-deudores';
 import type {
+  ActuacionJuridica,
   Cliente,
   ConceptoPago,
   Cuenta,
@@ -115,6 +116,16 @@ export type UpdateGestionPayload = {
   descripcion: string;
 };
 
+export type CreateActuacionJuridicaPayload = {
+  fecha: string;
+  descripcion: string;
+};
+
+export type UpdateActuacionJuridicaPayload = {
+  fecha?: string;
+  descripcion?: string;
+};
+
 export type AbonoPorCliente = {
   cliente_id: string;
   nombre: string;
@@ -136,6 +147,7 @@ export class DataService {
   private readonly procesosLegalesSignal = signal<ProcesoLegal[]>([]);
   private readonly historialByCuentaSignal = signal<Record<string, HistorialPago[]>>({});
   private readonly gestionesByCuentaSignal = signal<Record<string, Gestion[]>>({});
+  private readonly actuacionesByProcesoSignal = signal<Record<string, ActuacionJuridica[]>>({});
   private readonly paymentRemindersByCuentaSignal = signal<
     Record<string, PaymentReminderEmailRecord[]>
   >({});
@@ -1426,8 +1438,79 @@ export class DataService {
 
   async deleteProcesoLegal(procesoLegalId: string, clienteId: string): Promise<void> {
     await this.http.delete(`/procesos-legales/${procesoLegalId}`);
+    this.actuacionesByProcesoSignal.update((prev) => {
+      const { [procesoLegalId]: _removed, ...rest } = prev;
+      return rest;
+    });
     await this.loadProcesosLegalesByCliente(clienteId);
     await this.loadMetricsDashboard();
+  }
+
+  getActuacionesByProceso(procesoLegalId: string): ActuacionJuridica[] {
+    return (this.actuacionesByProcesoSignal()[procesoLegalId] ?? [])
+      .slice()
+      .sort((a, b) => {
+        if (a.fecha !== b.fecha) return a.fecha.localeCompare(b.fecha);
+        return String(a.created_at ?? a.id).localeCompare(String(b.created_at ?? b.id));
+      });
+  }
+
+  async loadActuacionesByProceso(procesoLegalId: string): Promise<ActuacionJuridica[]> {
+    const items = await this.http.getItems<ActuacionJuridica>(
+      `/procesos-legales/${procesoLegalId}/actuaciones`,
+    );
+    const normalized = items.map((a) => this.normalizeActuacion(a, procesoLegalId));
+    this.actuacionesByProcesoSignal.update((prev) => ({
+      ...prev,
+      [procesoLegalId]: normalized,
+    }));
+    return normalized;
+  }
+
+  async createActuacionJuridica(
+    procesoLegalId: string,
+    payload: CreateActuacionJuridicaPayload,
+  ): Promise<ActuacionJuridica> {
+    const created = await this.http.post<ActuacionJuridica>(
+      `/procesos-legales/${procesoLegalId}/actuaciones`,
+      payload,
+    );
+    await this.loadActuacionesByProceso(procesoLegalId);
+    return this.normalizeActuacion(created, procesoLegalId);
+  }
+
+  async updateActuacionJuridica(
+    procesoLegalId: string,
+    actuacionId: string,
+    payload: UpdateActuacionJuridicaPayload,
+  ): Promise<ActuacionJuridica> {
+    const updated = await this.http.patch<ActuacionJuridica>(
+      `/procesos-legales/${procesoLegalId}/actuaciones/${actuacionId}`,
+      payload,
+    );
+    await this.loadActuacionesByProceso(procesoLegalId);
+    return this.normalizeActuacion(updated, procesoLegalId);
+  }
+
+  async deleteActuacionJuridica(procesoLegalId: string, actuacionId: string): Promise<void> {
+    await this.http.delete(`/procesos-legales/${procesoLegalId}/actuaciones/${actuacionId}`);
+    await this.loadActuacionesByProceso(procesoLegalId);
+  }
+
+  private normalizeActuacion(
+    raw: ActuacionJuridica,
+    procesoLegalIdFallback?: string,
+  ): ActuacionJuridica {
+    const fechaRaw = String(raw.fecha ?? '').trim();
+    const fecha = /^\d{4}-\d{2}-\d{2}/.test(fechaRaw) ? fechaRaw.slice(0, 10) : fechaRaw;
+    return {
+      id: String(raw.id),
+      proceso_legal_id: String(raw.proceso_legal_id ?? procesoLegalIdFallback ?? ''),
+      fecha,
+      descripcion: String(raw.descripcion ?? '').trim(),
+      created_at: raw.created_at,
+      updated_at: raw.updated_at,
+    };
   }
 
   async loadHistorialByCuenta(cuentaId: string): Promise<HistorialPago[]> {

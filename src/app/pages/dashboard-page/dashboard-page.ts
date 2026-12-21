@@ -11,8 +11,7 @@ import {
   ESTADOS_PROCESO_LEGAL_UI,
   coerceEstadoProcesoLegal,
   matchesEstadoProcesoLegalFilter,
-} from '../../core/proceso-estado';
-import { ETAPAS_PROCESO_ORDENADAS } from '../../core/proceso-etapas';
+} from '../../core/proceso-estado';import { ETAPAS_PROCESO_ORDENADAS } from '../../core/proceso-etapas';
 import {
   getPeriodoRecordatorio,
   resumenRecordatoriosCliente,
@@ -321,8 +320,12 @@ export class DashboardPage {
   }
 
   resumenRecordatorios(row: DashboardRow): ResumenRecordatorios {
+    // Solo propiedades con deuda abierta: las saldadas no exigen recordatorio.
+    const idsConDeuda = row.propiedades
+      .filter((p) => this.data.getDeudaActualParaCuenta(p) > 0)
+      .map((p) => p.id);
     return resumenRecordatoriosCliente(
-      row.propiedades.map((p) => p.id),
+      idsConDeuda,
       (id) => this.data.getGestionesByCuenta(id),
       getPeriodoRecordatorio(),
     );
