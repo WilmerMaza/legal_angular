@@ -4,7 +4,12 @@ import { authGuard } from './core/guards/auth.guard';
 import { clienteGuard } from './core/guards/cliente.guard';
 import { guestGuard } from './core/guards/guest.guard';
 export const routes: Routes = [
-  { path: '', loadComponent: () => import('./pages/welcome-page/welcome-page').then((m) => m.WelcomePage) },
+  {
+    path: '',
+    pathMatch: 'full',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./pages/login-page/login-page').then((m) => m.LoginPage),
+  },
   {
     path: 'login',
     canActivate: [guestGuard],
