@@ -1,6 +1,7 @@
 import type { Gestion } from '../models';
 import {
   cuentaTieneRecordatorioEnPeriodo,
+  estadoRecordatorioUnidad,
   getPeriodoRecordatorio,
   recordatorioBadgeLabel,
   recordatorioBadgeVariant,
@@ -162,5 +163,24 @@ describe('cuenta-recordatorio-periodo', () => {
     expect(recordatorioBadgeLabel(false)).toBe('Pendiente');
     expect(recordatorioBadgeVariant(true)).toBe('enviado');
     expect(recordatorioBadgeVariant(false)).toBe('contactado');
+  });
+
+  it('marca finalizado si la deuda es 0, aunque no haya recordatorio', () => {
+    expect(estadoRecordatorioUnidad(0, [], periodoSep)).toBe('finalizado');
+    expect(estadoRecordatorioUnidad(100, [], periodoSep)).toBe('pendiente');
+    expect(
+      estadoRecordatorioUnidad(
+        100,
+        [
+          gestion({
+            id: 'r1',
+            cuenta_id: 'c1',
+            tipo: 'email_reminder',
+            fecha: '2026-09-05',
+          }),
+        ],
+        periodoSep,
+      ),
+    ).toBe('enviado');
   });
 });

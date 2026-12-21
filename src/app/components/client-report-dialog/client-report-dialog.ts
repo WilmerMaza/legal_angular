@@ -21,7 +21,10 @@ import { DeudorCell } from '../../shared/deudor-cell/deudor-cell';
 import * as XLSX from 'xlsx';
 import {
   buildClientReportResumenRows,
+  CLIENT_REPORT_RESUMEN_HEADERS,
+  cuentasConDeudaAbierta,
   downloadClientGeneralReportPdf,
+  filterResumenRowsConDeuda,
   resumenCuentaPdfRow,
 } from '../../core/report-export/client-general-report-pdf';
 import {
@@ -158,7 +161,7 @@ import {
               </div>
             }
 
-            @if (cuentas().length > 0) {
+            @if (cuentasAbiertas().length > 0) {
               <div class="rounded-xl border border-border p-4">
                 <h3 class="text-sm font-semibold text-foreground mb-3">Deuda a la fecha por edad en mora</h3>
                 <div class="h-[240px]">
@@ -173,7 +176,7 @@ import {
             }
           </div>
 
-          @if (cuentas().length > 0) {
+          @if (cuentasAbiertas().length > 0) {
             <div class="rounded-xl border border-border p-4">
               <h3 class="text-sm font-semibold text-foreground mb-3">Deuda a la fecha por unidad</h3>
               <div [style.height.px]="unidadChartHeight()">
@@ -218,10 +221,10 @@ import {
           <div>
             <h3 class="text-sm font-semibold text-foreground mb-2">Por cuenta (unidad)</h3>
             <p class="text-xs text-muted-foreground mb-2">
-              Deudor actualizado por unidad. Pasa el cursor sobre Deudor para ver todos los deudores, documentos y correos.
+              Solo propiedades con deuda abierta (excluye deuda 0). Incluye inicio y fin del cobro.
             </p>
             <div class="overflow-x-auto rounded-xl border border-border">
-              <table class="w-full min-w-[52rem] text-sm">
+              <table class="w-full min-w-[64rem] text-sm">
                 <thead>
                   <tr class="border-b border-border bg-muted/30">
                     <th class="text-left px-3 py-2 font-semibold text-muted-foreground">Unidad</th>
@@ -229,12 +232,14 @@ import {
                     <th class="text-left px-3 py-2 font-semibold text-muted-foreground">Documento</th>
                     <th class="text-left px-3 py-2 font-semibold text-muted-foreground">Correo</th>
                     <th class="text-right px-3 py-2 font-semibold text-muted-foreground">Edad en mora</th>
+                    <th class="text-right px-3 py-2 font-semibold text-muted-foreground">Inicio del cobro</th>
+                    <th class="text-right px-3 py-2 font-semibold text-muted-foreground">Fin del cobro</th>
                     <th class="text-right px-3 py-2 font-semibold text-muted-foreground">Deuda a la fecha</th>
                     <th class="text-right px-3 py-2 font-semibold text-muted-foreground">Honorarios</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (row of resumenPorCuenta(); track row.identificador) {
+                  @for (row of resumenActivas(); track row.identificador) {
                     <tr class="border-b border-border/50">
                       <td class="px-3 py-2 font-medium align-top">{{ row.identificador }}</td>
                       <td class="deudor-col px-3 py-2 align-top max-w-[11rem]">
@@ -257,6 +262,12 @@ import {
                           {{ data.formatEtapaCobranzaCorta(row.edad_mora_dias, row.deuda) }}
                         </div>
                       </td>
+                      <td class="px-3 py-2 text-right tabular-nums align-top whitespace-nowrap text-muted-foreground">
+                        {{ data.formatFechaCorta(row.fecha_inicio_cobro) }}
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums align-top whitespace-nowrap text-muted-foreground">
+                        {{ data.formatFechaCorta(row.fecha_fin_cobro) }}
+                      </td>
                       <td class="px-3 py-2 text-right tabular-nums font-semibold align-top whitespace-nowrap">
                         {{ data.formatDeuda(row.deuda) }}
                       </td>
@@ -266,6 +277,12 @@ import {
                         } @else {
                           <span class="text-muted-foreground">—</span>
                         }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="9" class="px-3 py-4 text-sm text-muted-foreground">
+                        No hay unidades con deuda activa.
                       </td>
                     </tr>
                   }
@@ -525,8 +542,10 @@ export class ClientReportDialog {
     year: 'numeric',
   });
 
+  protected cuentasAbiertas = computed(() => cuentasConDeudaAbierta(this.data, this.cuentas()));
+
   allData = computed(() => {
-    const props = this.cuentas();
+    const props = this.cuentasAbiertas();
     return props.flatMap((p) => {
       const hist = this.data.getHistorialByCuenta(p.id);
       return hist.map((h) => ({ ...h, cuenta: p.identificador, cuentaRef: p }));
@@ -534,22 +553,23 @@ export class ClientReportDialog {
   });
 
   totalCobrado = computed(() =>
-    this.cuentas().reduce((sum, p) => sum + this.data.getTotalCobradoParaCuenta(p), 0)
+    this.cuentasAbiertas().reduce((sum, p) => sum + this.data.getTotalCobradoParaCuenta(p), 0)
   );
   totalPagado = computed(() =>
-    this.cuentas().reduce((sum, p) => sum + this.data.getTotalPagadoParaCuenta(p), 0),
+    this.cuentasAbiertas().reduce((sum, p) => sum + this.data.getTotalPagadoParaCuenta(p), 0),
   );
   saldo = computed(() =>
-    this.cuentas().reduce((sum, p) => sum + this.data.getDeudaActualParaCuenta(p), 0)
+    this.cuentasAbiertas().reduce((sum, p) => sum + this.data.getDeudaActualParaCuenta(p), 0)
   );
-  totalHonorarios = computed(() => this.data.getTotalHonorariosParaCuentas(this.cuentas()));
+  totalHonorarios = computed(() => this.data.getTotalHonorariosParaCuentas(this.cuentasAbiertas()));
 
   resumenPorCuenta = computed(() =>
-    buildClientReportResumenRows(this.data, this.cuentas()),
+    buildClientReportResumenRows(this.data, this.cuentasAbiertas()),
   );
+  resumenActivas = computed(() => filterResumenRowsConDeuda(this.resumenPorCuenta()));
 
   gestionesPorUnidad = computed(() =>
-    buildUnidadGestionExportRows(this.data, this.cuentas()),
+    buildUnidadGestionExportRows(this.data, this.cuentasAbiertas()),
   );
 
   private readonly tutelasService = inject(TutelasService);
@@ -569,7 +589,7 @@ export class ClientReportDialog {
   readonly pqrsTrazabilidadRows = computed(() => buildPqrsTrazabilidadRows(this.pqrs()));
 
   readonly barEdadMoraData = computed((): ChartConfiguration<'bar'>['data'] =>
-    buildClienteUnidadesPorEdadMoraChartData(this.data, this.cuentas(), {
+    buildClienteUnidadesPorEdadMoraChartData(this.data, this.cuentasAbiertas(), {
       palette: this.chartPalette(),
     }),
   );
@@ -592,7 +612,7 @@ export class ClientReportDialog {
   readonly doughnutOptions = PREVIEW_CHART_DOUGHNUT_OPTIONS;
 
   readonly barDeudaUnidadData = computed((): ChartConfiguration<'bar'>['data'] =>
-    buildClienteDeudaPorCuentaChartData(this.data, this.cuentas(), {
+    buildClienteDeudaPorCuentaChartData(this.data, this.cuentasAbiertas(), {
       palette: this.chartPalette(),
     }),
   );
@@ -600,7 +620,7 @@ export class ClientReportDialog {
   readonly barDeudaUnidadOptions = PREVIEW_CHART_DEUDA_UNIDAD_OPTIONS;
 
   readonly barHonorariosUnidadData = computed(() =>
-    buildClienteHonorariosPorCuentaChartData(this.data, this.cuentas(), {
+    buildClienteHonorariosPorCuentaChartData(this.data, this.cuentasAbiertas(), {
       palette: this.chartPalette(),
     }),
   );
@@ -612,7 +632,9 @@ export class ClientReportDialog {
   });
 
   readonly barCobradoPagadoData = computed((): ChartConfiguration<'bar'>['data'] =>
-    buildClienteCobradoPagadoChartData(buildHistorialConCuenta(this.data, this.cuentas())),
+    buildClienteCobradoPagadoChartData(
+      buildHistorialConCuenta(this.data, this.cuentasAbiertas()),
+    ),
   );
 
   readonly hasCobradoPagadoChart = computed(
@@ -622,7 +644,7 @@ export class ClientReportDialog {
   readonly barCobradoPagadoOptions = PREVIEW_CHART_BAR_OPTIONS;
 
   readonly unidadChartHeight = computed(() =>
-    suggestedUnidadChartHeightPx(this.cuentas().length),
+    suggestedUnidadChartHeightPx(this.cuentasAbiertas().length),
   );
 
   /** Solo inicializa título/notas al abrir el informe, no en cada refresco de datos del cliente. */
@@ -675,7 +697,7 @@ export class ClientReportDialog {
     downloadClientGeneralReportPdf({
       data: this.data,
       cliente: this.cliente(),
-      cuentas: this.cuentas(),
+      cuentas: this.cuentasAbiertas(),
       titulo: this.titulo(),
       notas: this.notasExtra(),
       fecha: this.fecha,
@@ -690,7 +712,7 @@ export class ClientReportDialog {
     const tituloDoc = this.titulo() || `Informe General – ${c.nombre}`;
     const allData = this.allData();
     const notas = this.notasExtra()?.trim();
-    const resumenRows = this.resumenPorCuenta().map((row) => this.resumenCuentaExportRow(row));
+    const resumenActivasRows = this.resumenActivas().map((row) => this.resumenCuentaExportRow(row));
     const gestionRows = this.gestionesPorUnidad();
     const wsData: (string | number)[][] = [
       [tituloDoc],
@@ -704,8 +726,10 @@ export class ClientReportDialog {
       ...(notas ? [[], ['Notas', notas], []] : []),
       [],
       ['Por cuenta (unidad)'],
-      ['Unidad', 'Deudor', 'Documento', 'Correo', 'Edad en mora', 'Deuda a la fecha', 'Honorarios'],
-      ...resumenRows,
+      [...CLIENT_REPORT_RESUMEN_HEADERS],
+      ...(resumenActivasRows.length
+        ? resumenActivasRows
+        : [['Sin unidades con deuda abierta', '', '', '', '', '', '', '', '']]),
       [],
       ['Historial de pagos'],
       ['Cuenta', 'Periodo', 'Concepto', 'Valor cobrado', 'Valor pagado', 'Estado', 'Fecha pago', 'Deuda a la fecha'],
@@ -774,7 +798,7 @@ export class ClientReportDialog {
     const tituloDoc = this.titulo() || `Informe General – ${c.nombre}`;
     const allData = this.allData();
     const notas = this.notasExtra()?.trim();
-    const resumen = this.resumenPorCuenta();
+    const resumenActivas = this.resumenActivas();
     const gestionRows = this.gestionesPorUnidad();
 
     const children = [
@@ -793,8 +817,10 @@ export class ClientReportDialog {
         : [buildSpacer()]),
       buildSubheading('Por cuenta (unidad)'),
       buildTable(
-        ['Unidad', 'Deudor', 'Documento', 'Correo', 'Edad en mora', 'Deuda a la fecha', 'Honorarios'],
-        resumen.map((row) => this.resumenCuentaExportRow(row)),
+        [...CLIENT_REPORT_RESUMEN_HEADERS],
+        resumenActivas.length
+          ? resumenActivas.map((row) => this.resumenCuentaExportRow(row))
+          : [['Sin unidades con deuda abierta', '—', '—', '—', '—', '—', '—', '—', '—']],
       ),
       buildSpacer(),
       buildSubheading('Historial de pagos'),

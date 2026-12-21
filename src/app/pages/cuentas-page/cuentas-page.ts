@@ -9,9 +9,10 @@ import { RecordatorioPeriodoChip } from '../../shared/recordatorio-periodo-chip/
 import { StatusBadge } from '../../shared/status-badge/status-badge';
 import { fadeInUp, fadeInUpStagger } from '../../core/animations/animations';
 import {
-  cuentaTieneRecordatorioEnPeriodo,
+  estadoRecordatorioUnidad,
   getPeriodoRecordatorio,
   resumenRecordatoriosCliente,
+  type EstadoRecordatorioUnidad,
   type ResumenRecordatorios,
 } from '../../core/utils/cuenta-recordatorio-periodo';
 
@@ -263,7 +264,7 @@ type CuentaConCliente = Cuenta & { cliente?: Cliente };
                         {{ data.formatDeuda(data.getDeudaActualParaCuenta(prop)) }}
                       </td>
                       <td class="px-5 sm:px-6 py-4 text-center" (click)="$event.stopPropagation()">
-                        <app-recordatorio-periodo-chip [enviado]="recordatorioEnviado(prop)" />
+                        <app-recordatorio-periodo-chip [estado]="estadoRecordatorio(prop)" />
                       </td>
                       <td class="px-5 sm:px-6 py-4 text-right">
                         <a
@@ -413,15 +414,19 @@ export class CuentasPage {
   protected resumenRecordatoriosGrupo(group: {
     cuentas: CuentaConCliente[];
   }): ResumenRecordatorios {
+    const idsConDeuda = group.cuentas
+      .filter((c) => this.data.getDeudaActualParaCuenta(c) > 0)
+      .map((c) => c.id);
     return resumenRecordatoriosCliente(
-      group.cuentas.map((c) => c.id),
+      idsConDeuda,
       (id) => this.data.getGestionesByCuenta(id),
       getPeriodoRecordatorio(),
     );
   }
 
-  protected recordatorioEnviado(p: Cuenta): boolean {
-    return cuentaTieneRecordatorioEnPeriodo(
+  protected estadoRecordatorio(p: Cuenta): EstadoRecordatorioUnidad {
+    return estadoRecordatorioUnidad(
+      this.data.getDeudaActualParaCuenta(p),
       this.data.getGestionesByCuenta(p.id),
       getPeriodoRecordatorio(),
     );

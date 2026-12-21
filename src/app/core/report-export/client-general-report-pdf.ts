@@ -72,22 +72,36 @@ export function buildClientReportResumenRows(
   });
 }
 
+export const CLIENT_REPORT_RESUMEN_HEADERS = [
+  'Unidad',
+  'Deudor',
+  'Documento',
+  'Correo',
+  'Edad en mora',
+  'Inicio del cobro',
+  'Fin del cobro',
+  'Deuda a la fecha',
+  'Honorarios',
+] as const;
+
+/** Unidades con deuda abierta (excluye deuda 0 del informe y gráficas de cartera). */
+export function cuentasConDeudaAbierta(data: DataService, cuentas: Cuenta[]): Cuenta[] {
+  return cuentas.filter((p) => data.getDeudaActualParaCuenta(p) > 0);
+}
+
+export function filterResumenRowsConDeuda(rows: ClientReportResumenRow[]): ClientReportResumenRow[] {
+  return rows.filter((row) => row.deuda > 0);
+}
+
 export function resumenCuentaPdfRow(data: DataService, row: ClientReportResumenRow): string[] {
-  const mora = data
-    .formatResumenMoraTooltip({
-      edad_mora_dias: row.edad_mora_dias,
-      fecha_inicio_cobro: row.fecha_inicio_cobro,
-      fecha_fin_cobro: row.fecha_fin_cobro,
-      fecha_alta: row.fecha_alta,
-      deuda: row.deuda,
-    })
-    .replace(/\n/g, ' | ');
   return [
     row.identificador,
     data.formatDeudorCorto(row.cuenta),
     row.documentoLabel,
     row.correo,
-    mora,
+    data.formatDiasMora(row.edad_mora_dias),
+    data.formatFechaCorta(row.fecha_inicio_cobro),
+    data.formatFechaCorta(row.fecha_fin_cobro),
     data.formatDeuda(row.deuda),
     row.honorarios != null ? data.formatCurrency(row.honorarios) : '—',
   ];
@@ -109,10 +123,11 @@ export function buildClientReportChartImages(
 ): ClientReportChartImages {
   const palette = options?.palette ?? 'morado';
   const historial = buildHistorialConCuenta(data, cuentas);
+  const cuentasAbiertas = cuentasConDeudaAbierta(data, cuentas);
 
   const cobrado = cuentas.reduce((sum, p) => sum + data.getTotalCobradoParaCuenta(p), 0);
   const pagado = cuentas.reduce((sum, p) => sum + data.getTotalPagadoParaCuenta(p), 0);
-  const deuda = cuentas.reduce((sum, p) => sum + data.getDeudaActualParaCuenta(p), 0);
+  const deuda = cuentasAbiertas.reduce((sum, p) => sum + data.getDeudaActualParaCuenta(p), 0);
   const resumenData = buildClienteResumenFinancieroChartData(cobrado, pagado, deuda, palette);
   const resumenFinanciero = resumenData
     ? renderChartToPng(
@@ -126,16 +141,16 @@ export function buildClientReportChartImages(
     : null;
 
   const deudaPorUnidad =
-    cuentas.length > 0
+    cuentasAbiertas.length > 0
       ? renderChartToPng(
           {
             type: 'bar',
-            data: buildClienteDeudaPorCuentaChartData(data, cuentas, { palette }),
+            data: buildClienteDeudaPorCuentaChartData(data, cuentasAbiertas, { palette }),
             options: CLIENT_CHART_BAR_HORIZONTAL_OPTIONS,
           },
           {
             width: 900,
-            height: Math.min(700, Math.max(280, 56 + cuentas.length * 36)),
+            height: Math.min(700, Math.max(280, 56 + cuentasAbiertas.length * 36)),
           },
         )
       : null;
@@ -171,8 +186,8 @@ export function buildClientReportChartImages(
       : null;
 
   const unidadesPorEdadMoraData =
-    cuentas.length > 0
-      ? buildClienteUnidadesPorEdadMoraChartData(data, cuentas, { palette })
+    cuentasAbiertas.length > 0
+      ? buildClienteUnidadesPorEdadMoraChartData(data, cuentasAbiertas, { palette })
       : null;
   const unidadesPorEdadMora = unidadesPorEdadMoraData
     ? renderChartToPng(
@@ -244,16 +259,17 @@ export function downloadClientGeneralReportPdf(options: {
       year: 'numeric',
     });
   const notas = options.notas?.trim();
-  const totalCobrado = cuentas.reduce((sum, p) => sum + data.getTotalCobradoParaCuenta(p), 0);
-  const totalPagado = cuentas.reduce((sum, p) => sum + data.getTotalPagadoParaCuenta(p), 0);
-  const saldo = cuentas.reduce((sum, p) => sum + data.getDeudaActualParaCuenta(p), 0);
-  const totalHonorarios = data.getTotalHonorariosParaCuentas(cuentas);
-  const resumen = buildClientReportResumenRows(data, cuentas);
-  const transacciones = cuentas.flatMap((p) => {
+  const cuentasAbiertas = cuentasConDeudaAbierta(data, cuentas);
+  const totalCobrado = cuentasAbiertas.reduce((sum, p) => sum + data.getTotalCobradoParaCuenta(p), 0);
+  const totalPagado = cuentasAbiertas.reduce((sum, p) => sum + data.getTotalPagadoParaCuenta(p), 0);
+  const saldo = cuentasAbiertas.reduce((sum, p) => sum + data.getDeudaActualParaCuenta(p), 0);
+  const totalHonorarios = data.getTotalHonorariosParaCuentas(cuentasAbiertas);
+  const resumenActivas = filterResumenRowsConDeuda(buildClientReportResumenRows(data, cuentasAbiertas));
+  const transacciones = cuentasAbiertas.flatMap((p) => {
     const hist = data.getHistorialByCuenta(p.id);
     return hist.map((h) => ({ ...h, cuenta: p.identificador, cuentaRef: p }));
   });
-  const charts = buildClientReportChartImages(data, cuentas, {
+  const charts = buildClientReportChartImages(data, cuentasAbiertas, {
     palette: options.chartPalette ?? 'morado',
   });
 
@@ -315,14 +331,18 @@ export function downloadClientGeneralReportPdf(options: {
   startY += 6;
   autoTable(doc, {
     startY,
-    head: [['Unidad', 'Deudor', 'Documento', 'Correo', 'Edad en mora', 'Deuda a la fecha', 'Honorarios']],
-    body: resumen.map((row) => resumenCuentaPdfRow(data, row)),
+    head: [[...CLIENT_REPORT_RESUMEN_HEADERS]],
+    body:
+      resumenActivas.length > 0
+        ? resumenActivas.map((row) => resumenCuentaPdfRow(data, row))
+        : [['Sin unidades con deuda abierta', '—', '—', '—', '—', '—', '—', '—', '—']],
     styles: { fontSize: 8 },
     headStyles: { fillColor: [107, 60, 200] },
   });
 
   const docLt = doc as unknown as { lastAutoTable?: { finalY: number } };
   const yAfterResumen = docLt.lastAutoTable?.finalY ?? startY + 24;
+
   doc.setFontSize(11);
   doc.text('Historial de pagos', 14, yAfterResumen + 8);
   doc.setFontSize(10);
@@ -347,7 +367,7 @@ export function downloadClientGeneralReportPdf(options: {
   });
 
   const yAfterTx = docLt.lastAutoTable?.finalY ?? yAfterResumen + 24;
-  const gestionRows = buildUnidadGestionExportRows(data, cuentas);
+  const gestionRows = buildUnidadGestionExportRows(data, cuentasAbiertas);
   doc.setFontSize(11);
   doc.text('Trazabilidad de cobro por unidad', 14, yAfterTx + 10);
   if (gestionRows.length === 0) {

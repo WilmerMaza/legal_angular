@@ -19,6 +19,7 @@ import {
 } from '../../core/services/data.service';
 import { ClientReportDialog } from '../../components/client-report-dialog/client-report-dialog';
 import { CrearProcesoLegalDialog } from '../../components/crear-proceso-legal-dialog/crear-proceso-legal-dialog';
+import { ProcesoLegalDetalleDialog } from '../../components/proceso-legal-detalle-dialog/proceso-legal-detalle-dialog';
 import { ReportPreviewDialog } from '../../components/report-preview-dialog/report-preview-dialog';
 import { BalanceCard } from '../../shared/balance-card/balance-card';
 import { DeudorCell } from '../../shared/deudor-cell/deudor-cell';
@@ -34,8 +35,9 @@ import { resolveDeudores } from '../../core/utils/normalize-cuenta-deudores';
 import { parseMontoColombiano } from '../../core/utils/parse-monto-colombiano';
 import { mapCuentaSaveError } from './cuenta-save-error';
 import {
-  cuentaTieneRecordatorioEnPeriodo,
+  estadoRecordatorioUnidad,
   getPeriodoRecordatorio,
+  type EstadoRecordatorioUnidad,
 } from '../../core/utils/cuenta-recordatorio-periodo';
 import type { HonorariosResultado } from '../../core/honorarios';
 
@@ -62,6 +64,7 @@ function deudorContactoValidator(group: AbstractControl): ValidationErrors | nul
     TextoTooltip,
     ClientReportDialog,
     CrearProcesoLegalDialog,
+    ProcesoLegalDetalleDialog,
     ReportPreviewDialog,
     DetalleEsqueleto,
     FilaEsqueleto,
@@ -186,15 +189,32 @@ function deudorContactoValidator(group: AbstractControl): ValidationErrors | nul
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-primary shrink-0"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
                 Propiedades del Cliente
               </h2>
-              <button
-                type="button"
-                (click)="openNuevaCuenta()"
-                class="inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium hover:opacity-90"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-                Añadir Propiedad
-              </button>
+              <div class="flex flex-wrap items-center gap-3">
+                <label class="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                  <span class="whitespace-nowrap">Deuda</span>
+                  <select
+                    class="rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground"
+                    [value]="filtroDeudaPropiedades()"
+                    (change)="filtroDeudaPropiedades.set($any($event.target).value)"
+                  >
+                    <option value="todas">Todas</option>
+                    <option value="con_deuda">Con deuda</option>
+                    <option value="saldadas">Deuda en 0</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  (click)="openNuevaCuenta()"
+                  class="inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground px-4 py-2 text-sm font-medium hover:opacity-90"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                  Añadir Propiedad
+                </button>
+              </div>
             </div>
+            <p class="text-sm text-muted-foreground mb-4">
+              Las propiedades saldadas (deuda 0) quedan al final. Usa el filtro «Deuda en 0» para verlas solas. No entran al informe general.
+            </p>
             <div class="table-wrap">
               <table class="w-full min-w-[110rem] table-fixed">
                 <colgroup>
@@ -251,13 +271,17 @@ function deudorContactoValidator(group: AbstractControl): ValidationErrors | nul
                       <tr [appFilaEsqueleto]="esqueletoCuentas" celdaClass="px-4 py-3" class="border-b border-border/50"></tr>
                     }
                   }
-                  @for (p of cuentas(); track p.id; let i = $index) {
+                  @for (p of cuentasVisibles(); track p.id; let i = $index) {
                     <tr
                       [@fadeInUpStagger]="{ value: '', params: { delay: i * 50, duration: 200, offset: 5, ease: 'ease-out' } }"
                       class="border-b border-border/50 hover:bg-secondary/50"
+                      [class.opacity-70]="esPropiedadSaldada(p)"
                     >
                       <td class="px-4 py-3 text-muted-foreground">
                         <div class="truncate" [title]="p.direccion">{{ p.direccion }}</div>
+                        @if (esPropiedadSaldada(p)) {
+                          <span class="text-[10px] uppercase tracking-wide text-muted-foreground">Saldada</span>
+                        }
                       </td>
                       <td class="px-4 py-3 overflow-hidden">
                         <app-status-badge [label]="data.tipoCuentaLabels[p.tipo_cuenta]" [variant]="p.tipo_cuenta" />
@@ -382,7 +406,7 @@ function deudorContactoValidator(group: AbstractControl): ValidationErrors | nul
                         }
                       </td>
                       <td class="px-3 py-3 text-center align-middle">
-                        <app-recordatorio-periodo-chip [enviado]="recordatorioEnviado(p)" />
+                        <app-recordatorio-periodo-chip [estado]="estadoRecordatorio(p)" />
                       </td>
                       <td class="px-1 py-3 whitespace-nowrap align-middle text-right">
                         <div class="inline-flex items-center justify-end gap-0 shrink-0">
@@ -418,6 +442,16 @@ function deudorContactoValidator(group: AbstractControl): ValidationErrors | nul
                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
                           </button>
                         </div>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="11" class="px-4 py-10 text-center text-sm text-muted-foreground">
+                        @if (cuentas().length > 0) {
+                          No hay propiedades en este filtro. Prueba «Todas» o «Con deuda».
+                        } @else {
+                          No hay propiedades. Pulsa <span class="font-medium text-foreground">Añadir Propiedad</span> para registrar una.
+                        }
                       </td>
                     </tr>
                   }
@@ -492,6 +526,14 @@ function deudorContactoValidator(group: AbstractControl): ValidationErrors | nul
                         <div class="flex items-center justify-end gap-1">
                           <button
                             type="button"
+                            (click)="verDetalleProcesoLegal(cu)"
+                            class="p-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-secondary"
+                            title="Ver historial jurídico"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                          </button>
+                          <button
+                            type="button"
                             (click)="editarProcesoLegal(cu)"
                             class="p-2 rounded-lg text-muted-foreground hover:text-primary hover:bg-secondary"
                             title="Editar radicado"
@@ -536,6 +578,15 @@ function deudorContactoValidator(group: AbstractControl): ValidationErrors | nul
           [open]="true"
           [cuenta]="selectedProp()!"
           (openChange)="propReportOpen.set($event)"
+        />
+      }
+
+      @if (procesoLegalDetalleOpen() && procesoLegalDetalle()) {
+        <app-proceso-legal-detalle-dialog
+          [proceso]="procesoLegalDetalle()!"
+          [propiedad]="propiedadParaProceso(procesoLegalDetalle()!) ?? null"
+          (openChange)="onProcesoLegalDetalleOpenChange($event)"
+          (editar)="editarProcesoLegal($event)"
         />
       }
 
@@ -963,6 +1014,8 @@ export class ClienteDetailPage {
   private readonly formArraysTick = signal(0);
   cuentaCreateOpen = signal(false);
   procesoLegalDialogOpen = signal(false);
+  procesoLegalDetalleOpen = signal(false);
+  procesoLegalDetalle = signal<ProcesoLegal | null>(null);
   cuentaEditingId = signal<string | null>(null);
   cuentaEditing = signal<Cuenta | null>(null);
   cuentaCreateLoading = signal(false);
@@ -1151,9 +1204,26 @@ export class ClienteDetailPage {
     this.id() ? this.data.getProcesosLegalesByCliente(this.id()) : []
   );
 
+  /** `todas` muestra todo (saldadas al final); `con_deuda` / `saldadas` filtran. */
+  readonly filtroDeudaPropiedades = signal<'todas' | 'con_deuda' | 'saldadas'>('todas');
+
+  cuentasVisibles = computed(() => {
+    const filtro = this.filtroDeudaPropiedades();
+    const list = this.cuentas().slice();
+    const conDeuda = list.filter((p) => !this.esPropiedadSaldada(p));
+    const saldadas = list.filter((p) => this.esPropiedadSaldada(p));
+    if (filtro === 'con_deuda') return conDeuda;
+    if (filtro === 'saldadas') return saldadas;
+    return [...conDeuda, ...saldadas];
+  });
+
   propiedadParaProceso(proceso: ProcesoLegal): Cuenta | undefined {
     if (!proceso.cuenta_id) return undefined;
     return this.cuentas().find((c) => c.id === proceso.cuenta_id);
+  }
+
+  esPropiedadSaldada(cuenta: Cuenta): boolean {
+    return this.data.getDeudaActualParaCuenta(cuenta) <= 0;
   }
   totalMonto = computed(() =>
     this.cuentas().reduce((sum, p) => sum + this.data.getDeudaActualParaCuenta(p), 0)
@@ -1281,7 +1351,19 @@ export class ClienteDetailPage {
     this.deleteConfirmOpen.set(true);
   }
 
+  verDetalleProcesoLegal(proceso: ProcesoLegal): void {
+    this.procesoLegalDetalle.set(proceso);
+    this.procesoLegalDetalleOpen.set(true);
+  }
+
+  onProcesoLegalDetalleOpenChange(open: boolean): void {
+    this.procesoLegalDetalleOpen.set(open);
+    if (!open) this.procesoLegalDetalle.set(null);
+  }
+
   editarProcesoLegal(proceso: ProcesoLegal): void {
+    this.procesoLegalDetalleOpen.set(false);
+    this.procesoLegalDetalle.set(null);
     this.procesoLegalEditing.set(proceso);
     this.procesoLegalDialogNonce.update((n) => n + 1);
     this.procesoLegalDialogOpen.set(true);
@@ -1426,8 +1508,9 @@ export class ClienteDetailPage {
     }
   }
 
-  protected recordatorioEnviado(p: Cuenta): boolean {
-    return cuentaTieneRecordatorioEnPeriodo(
+  protected estadoRecordatorio(p: Cuenta): EstadoRecordatorioUnidad {
+    return estadoRecordatorioUnidad(
+      this.data.getDeudaActualParaCuenta(p),
       this.data.getGestionesByCuenta(p.id),
       getPeriodoRecordatorio(),
     );
